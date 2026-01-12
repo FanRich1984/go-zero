@@ -463,7 +463,7 @@ func DialClient(endpoints []string) (EtcdClient, error) {
 		Endpoints:           endpoints,
 		AutoSyncInterval:    autoSyncInterval,
 		DialTimeout:         DialTimeout,
-		RejectOldCluster:    true,
+		RejectOldCluster:    false,
 		PermitWithoutStream: true,
 	}
 	if account, ok := GetAccount(endpoints); ok {

@@ -32,26 +32,32 @@ func AddAccount(endpoints []string, user, pass string) {
 
 // AddTLS adds the tls cert files for the given etcd cluster.
 func AddTLS(endpoints []string, certFile, certKeyFile, caFile string, insecureSkipVerify bool) error {
-	cert, err := tls.LoadX509KeyPair(certFile, certKeyFile)
-	if err != nil {
-		return err
+	tlsConfig := &tls.Config{
+		InsecureSkipVerify: insecureSkipVerify,
 	}
 
-	caData, err := os.ReadFile(caFile)
-	if err != nil {
-		return err
-	}
+	// 如果提供了证书文件，加载证书
+	if certFile != "" && certKeyFile != "" && caFile != "" {
+		cert, err := tls.LoadX509KeyPair(certFile, certKeyFile)
+		if err != nil {
+			return err
+		}
 
-	pool := x509.NewCertPool()
-	pool.AppendCertsFromPEM(caData)
+		caData, err := os.ReadFile(caFile)
+		if err != nil {
+			return err
+		}
+
+		pool := x509.NewCertPool()
+		pool.AppendCertsFromPEM(caData)
+
+		tlsConfig.Certificates = []tls.Certificate{cert}
+		tlsConfig.RootCAs = pool
+	}
 
 	lock.Lock()
 	defer lock.Unlock()
-	tlsConfigs[getClusterKey(endpoints)] = &tls.Config{
-		Certificates:       []tls.Certificate{cert},
-		RootCAs:            pool,
-		InsecureSkipVerify: insecureSkipVerify,
-	}
+	tlsConfigs[getClusterKey(endpoints)] = tlsConfig
 
 	return nil
 }

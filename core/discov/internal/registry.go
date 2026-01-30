@@ -290,13 +290,20 @@ func (c *cluster) handleWatchEvents(ctx context.Context, key watchKey, events []
 
 func (c *cluster) load(cli EtcdClient, key watchKey) int64 {
 	var resp *clientv3.GetResponse
+
+	// 确保 key 以 "/" 开头（兼容etcd中以"/"开头注册的服务）
+	queryKey := key.key
+	if !strings.HasPrefix(queryKey, "/") {
+		queryKey = "/" + queryKey
+	}
+
 	for {
 		var err error
 		ctx, cancel := context.WithTimeout(cli.Ctx(), RequestTimeout)
 		if key.exactMatch {
-			resp, err = cli.Get(ctx, key.key)
+			resp, err = cli.Get(ctx, queryKey)
 		} else {
-			resp, err = cli.Get(ctx, makeKeyPrefix(key.key), clientv3.WithPrefix())
+			resp, err = cli.Get(ctx, makeKeyPrefix(queryKey), clientv3.WithPrefix())
 		}
 
 		cancel()
@@ -304,7 +311,7 @@ func (c *cluster) load(cli EtcdClient, key watchKey) int64 {
 			break
 		}
 
-		logc.Errorf(cli.Ctx(), "%s, key: %s, exactMatch: %t", err.Error(), key.key, key.exactMatch)
+		logc.Errorf(cli.Ctx(), "%s, key: %s, exactMatch: %t", err.Error(), queryKey, key.exactMatch)
 		time.Sleep(coolDownUnstable.AroundDuration(coolDownInterval))
 	}
 
@@ -424,8 +431,13 @@ func (c *cluster) setupWatch(cli EtcdClient, key watchKey, rev int64) (context.C
 		wkey = key.key
 	)
 
+	// 确保 key 以 "/" 开头（兼容etcd中以"/"开头注册的服务）
+	if !strings.HasPrefix(wkey, "/") {
+		wkey = "/" + wkey
+	}
+
 	if !key.exactMatch {
-		wkey = makeKeyPrefix(key.key)
+		wkey = makeKeyPrefix(wkey)
 		ops = append(ops, clientv3.WithPrefix())
 	}
 	if rev != 0 {
@@ -459,13 +471,27 @@ func (c *cluster) watchConnState(cli EtcdClient) {
 
 // DialClient dials an etcd cluster with given endpoints.
 func DialClient(endpoints []string) (EtcdClient, error) {
+	// 清理 endpoints：去掉 https:// 或 http:// 前缀（etcd clientv3 不需要这些前缀）
+	cleanedEndpoints := make([]string, len(endpoints))
+	for i, ep := range endpoints {
+		// 去掉 https:// 前缀
+		if strings.HasPrefix(ep, "https://") {
+			cleanedEndpoints[i] = ep[8:] // len("https://") = 8
+		} else if strings.HasPrefix(ep, "http://") {
+			cleanedEndpoints[i] = ep[7:] // len("http://") = 7
+		} else {
+			cleanedEndpoints[i] = ep
+		}
+	}
+
 	cfg := clientv3.Config{
-		Endpoints:           endpoints,
+		Endpoints:           cleanedEndpoints,
 		AutoSyncInterval:    autoSyncInterval,
 		DialTimeout:         DialTimeout,
 		RejectOldCluster:    false,
 		PermitWithoutStream: true,
 	}
+	// 使用原始 endpoints（包含前缀）作为 key 来查找账号和 TLS 配置
 	if account, ok := GetAccount(endpoints); ok {
 		cfg.Username = account.User
 		cfg.Password = account.Pass

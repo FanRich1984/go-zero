@@ -32,9 +32,17 @@ func (c EtcdConf) HasID() bool {
 	return c.ID > 0
 }
 
-// HasTLS returns if TLS CertFile/CertKeyFile/CACertFile are provided.
+// HasTLS returns if TLS CertFile/CertKeyFile/CACertFile are provided or InsecureSkipVerify is enabled.
 func (c EtcdConf) HasTLS() bool {
-	return len(c.CertFile) > 0 && len(c.CertKeyFile) > 0 && len(c.CACertFile) > 0
+	// 如果提供了完整的证书文件，返回 true
+	if len(c.CertFile) > 0 && len(c.CertKeyFile) > 0 && len(c.CACertFile) > 0 {
+		return true
+	}
+	// 如果启用了 InsecureSkipVerify，也需要使用 TLS（只是跳过证书验证）
+	if c.InsecureSkipVerify {
+		return true
+	}
+	return false
 }
 
 // Validate validates c.
